@@ -22,6 +22,7 @@ async function vista(sim) {
     conclusion: contenido?.conclusion ?? null,
     contenido_especial: especial,
     leccion: contenido ? {
+      dia_actual: dia,
       titulo: contenido.titulo_modulo,
       tipo: contenido.tipo_contenido,
       emociones_objetivo: contenido.emociones_objetivo,
