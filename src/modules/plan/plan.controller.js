@@ -1,5 +1,6 @@
 const { setupTest, getTestInicial, getToday, getProfile, completeDay, advanceDay, retreatDay, autocompleteTest, getDays, getTestPreguntas, getBienvenida } = require('./plan.service');
 const { tryCatch } = require('../../middlewares/errorHandler');
+const { observe, actor } = require('../auditoria/auditoria');
 const AppError = require('../../utils/AppError');
 
 exports.getTestPreguntas = tryCatch(async (req, res) => {
@@ -35,16 +36,22 @@ exports.getTestInicial = tryCatch(async (req, res) => {
 
 exports.today = tryCatch(async (req, res) => {
   const result = await getToday(req.usuario.id);
+  res.locals.auditDetails = { actividad_disponible: Boolean(result.leccion) };
   res.json(result);
 });
 
 exports.profile = tryCatch(async (req, res) => {
   const result = await getProfile(req.usuario.id);
+  res.locals.auditDetails = {
+    perfil_consultado: { dia_actual: result.dia_actual, racha_dias: result.racha_dias, estado: result.estado },
+    completado_hoy: result.actividad_completada_hoy
+  };
   res.json(result);
 });
 
 exports.completeDay = tryCatch(async (req, res) => {
   const { respuesta_usuario } = req.body;
+  void observe({ ...actor(req.usuario.id, req.usuario.rol), evento: 'guardado_recibido', resultado: 'solicitado' });
   const result = await completeDay(req.usuario.id, respuesta_usuario);
   res.json(result);
 });
@@ -52,6 +59,7 @@ exports.completeDay = tryCatch(async (req, res) => {
 exports.days = tryCatch(async (req, res) => {
   const soloCompletados = req.query.completados === 'true';
   const result = await getDays(req.usuario.id, soloCompletados);
+  res.locals.auditDetails = { solo_completados: soloCompletados, dias: result.dias.map(dia => dia.dia_numero) };
   res.json(result);
 });
 

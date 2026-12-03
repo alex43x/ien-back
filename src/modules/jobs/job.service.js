@@ -1,5 +1,7 @@
+const { auditMutation, auditJob } = require('../auditoria/auditoria');
 const { demoledorDeRachas, findUsuariosRezagados, findUsuariosSinActivar, findUsuariosParaRecuperar, findPlanesParaAbandonar, findPlanesParaReiniciar } = require('./cronJobs');
 const PlanProgreso = require('../../models/PlanProgreso');
+const { archivarYReiniciar, filtroPlanSinCambios } = require('../plan/reinicios.service');
 const Usuario = require('../../models/Usuario');
 const { enviarCorreo, enviarEnLote, yaSeEnvio, yaSeEnviaronBatch } = require('../email/email.service');
 const { recordatorioDiario, rachaRota, urgenciaActivacion, recuperacionInactividad, planReiniciado, planAbandonado } = require('../email/templates');
@@ -68,25 +70,43 @@ async function enviarRecoveryEmails() {
  * actividad por 30+ días, y notifica por correo a cada usuario.
  */
 async function abandonarPlanesYNotificar() {
-  const candidatos = await findPlanesParaAbandonar();
+  const ahora = new Date(Date.now());
+  const candidatos = await findPlanesParaAbandonar(ahora);
   if (candidatos.length === 0) return { abandonados: 0, notificados: 0, fallidos: 0 };
 
-  const planIds = candidatos.map(c => c.plan_id);
-  const res = await PlanProgreso.updateMany(
-    { _id: { $in: planIds }, estado: 'activo' },
-    { $set: { estado: 'abandonado' } }
-  );
+  const abandonados = [];
+  for (const candidato of candidatos) {
+    try {
+      const actualizado = await auditMutation('plan_abandonado', candidato, async session => {
+        const resultado = await PlanProgreso.updateOne(filtroPlanSinCambios(candidato), {
+          $set: { estado: 'abandonado' },
+          $inc: { __v: 1 }
+        }, { session });
+        if (!resultado.modifiedCount) return null;
+        return { ...candidato, _id: candidato.plan_id, estado: 'abandonado', __v: (candidato.__v ?? 0) + 1 };
+      }, {
+        motivo: 'inactividad', regla: 'abandono_30d_v1',
+        evaluado_en: ahora, umbral_hasta: new Date(+ahora - 30 * 86400000)
+      });
+      if (actualizado) abandonados.push(candidato);
+    } catch {
+      // Se sigue procesando el lote. El resumen de auditoría conserva el fallo.
+    }
+  }
+  if (!abandonados.length) {
+    return { abandonados: 0, notificados: 0, fallidos: 0, total_candidatos: candidatos.length };
+  }
 
-  const ids = candidatos.map(c => (c.usuario_id || c._id).toString());
+  const ids = abandonados.map(c => (c.usuario_id || c._id).toString());
   const yaEnviados = await yaSeEnviaronBatch(ids, 'plan_abandonado');
-  const { enviados, fallidos } = await enviarEnLote(candidatos, {
+  const { enviados, fallidos } = await enviarEnLote(abandonados, {
     tipo_correo: 'plan_abandonado',
     renderFn: (u) => ({ ...planAbandonado(u.nombre), meta: { dia_actual: u.dia_actual } }),
     skipFn: (u) => yaEnviados.has((u.usuario_id || u._id).toString())
   });
 
   return {
-    abandonados: res.modifiedCount,
+    abandonados: abandonados.length,
     notificados: enviados,
     fallidos,
     total_candidatos: candidatos.length
@@ -94,41 +114,36 @@ async function abandonarPlanesYNotificar() {
 }
 
 /**
- * Reinicia (reset parcial) a los planes activos sin actividad por 7+ días y que
+ * Reinicia (reset parcial) a los planes activos sin actividad por 21+ días y que
  * ya avanzaron más allá del día 1: vuelve al Día 1 con la racha actual en 0 y el
  * progreso diario regenerado. Conserva racha_maxima e hitos_alcanzados y NO toca
  * ultima_fecha_actividad (así el reloj de 30 días del abandono sigue corriendo).
  * Notifica por correo a cada usuario.
  */
 async function reiniciarPlanesYNotificar() {
-  const candidatos = await findPlanesParaReiniciar();
+  const ahora = new Date();
+  const candidatos = await findPlanesParaReiniciar(ahora);
   if (candidatos.length === 0) return { reiniciados: 0, notificados: 0, fallidos: 0 };
 
   // AUD-04: solo se notifica a quien efectivamente se le reinició el plan.
   // Antes se enviaba el correo a todos los candidatos, aunque el updateOne no
   // modificara nada (por ejemplo, porque el plan ya había sido abandonado).
   const reiniciadosEfectivos = [];
+  const errores = [];
   for (const c of candidatos) {
-    const r = await PlanProgreso.updateOne(
-      { _id: c.plan_id, estado: 'activo' },
-      {
-        $set: {
-          dia_actual: 1,
-          racha_dias: 0,
-          progreso_diario: Array.from({ length: 30 }, (_, i) => ({
-            dia_numero: i + 1,
-            completado: false,
-            fecha_completado: null,
-            respuesta_usuario: null
-          }))
-        }
-      }
-    );
-    if (r.modifiedCount > 0) reiniciadosEfectivos.push(c);
+    try {
+      const plan = await archivarYReiniciar(c, 'inactividad', ahora, {}, {
+        umbral_hasta: new Date(+ahora - 21 * 86400000),
+        umbral_desde: new Date(+ahora - 30 * 86400000)
+      });
+      if (plan) reiniciadosEfectivos.push(c);
+    } catch {
+      errores.push(String(c.plan_id));
+    }
   }
   const reiniciados = reiniciadosEfectivos.length;
   if (reiniciados === 0) {
-    return { reiniciados: 0, notificados: 0, fallidos: 0, total_candidatos: candidatos.length };
+    return { reiniciados: 0, notificados: 0, fallidos: 0, errores, total_candidatos: candidatos.length };
   }
 
   const ids = reiniciadosEfectivos.map(c => (c.usuario_id || c._id).toString());
@@ -143,16 +158,17 @@ async function reiniciarPlanesYNotificar() {
     reiniciados,
     notificados: enviados,
     fallidos,
+    errores,
     total_candidatos: candidatos.length
   };
 }
 
 module.exports = {
   demoledorDeRachas,
-  sendReminders,
+  sendReminders: () => auditJob('recordatorios', sendReminders),
   resetStreaksYNotificar,
-  enviarActivationNudges,
-  enviarRecoveryEmails,
-  abandonarPlanesYNotificar,
-  reiniciarPlanesYNotificar
+  enviarActivationNudges: () => auditJob('activacion', enviarActivationNudges),
+  enviarRecoveryEmails: () => auditJob('recuperacion', enviarRecoveryEmails),
+  abandonarPlanesYNotificar: () => auditJob('abandono', abandonarPlanesYNotificar),
+  reiniciarPlanesYNotificar: () => auditJob('reinicio', reiniciarPlanesYNotificar)
 };
