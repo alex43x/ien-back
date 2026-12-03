@@ -108,6 +108,17 @@ describe('Plan - today, days, profile, complete-day', () => {
     expect(res.body.dia_actual).toBeDefined();
   });
 
+  test('GET /api/plan/today - leccion incluye dia_actual (cierre de bloque correcto)', async () => {
+    const Plan = mongoose.model('PlanProgreso');
+    await Plan.updateOne({ _id: planId }, { $set: { dia_actual: 10, ultima_fecha_actividad: new Date(0) } });
+    const res = await request(app)
+      .get('/api/plan/today')
+      .set('Authorization', `Bearer ${token}`);
+    expect(res.status).toBe(200);
+    expect(res.body.dia_actual).toBe(10);
+    expect(res.body.leccion.dia_actual).toBe(10);
+  });
+
   test('GET /api/plan/days - returns days', async () => {
     const res = await request(app)
       .get('/api/plan/days')

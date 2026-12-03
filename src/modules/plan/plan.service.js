@@ -384,7 +384,9 @@ exports.getToday = async (usuarioId) => {
     cabecera: await getCabeceraSiEsInicioDeBloque(plan.dia_actual),
     conclusion: await getConclusionSiEsCierreDeBloque(plan.dia_actual),
     contenido_especial: contenidoEspecial,
-    leccion: mapContenidoALeccion(contenido)
+    // El front usa leccion.dia_actual (p. ej. para saber qué bloque cierra);
+    // sin este campo, la pantalla de cierre caía al día 5 y mostraba "Bloque 1".
+    leccion: { ...mapContenidoALeccion(contenido), dia_actual: plan.dia_actual }
   };
 };
 
