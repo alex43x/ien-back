@@ -194,6 +194,33 @@ describe('findUsuariosRezagados - filtro por horario', () => {
   });
 });
 
+describe('findUsuariosRezagados - día calendario de Paraguay', () => {
+  // 13:00 UTC del 5/12 = 10:00 en Paraguay (UTC-3).
+  const ahora = new Date('2026-12-05T13:00:00.000Z');
+
+  async function crearPacienteConDia1CompletadoEn(email, fechaCompletado) {
+    const tiendaId = new mongoose.Types.ObjectId();
+    const usuario = await Usuario.create({ nombre: email, email, password_hash: 'hash', tienda_id: tiendaId, hora_recordatorio_utc: 13 });
+    const plan = new PlanProgreso({ tienda_id: tiendaId, codigo_utilizado: 'TEST', estado: 'activo', dia_actual: 2, usuario_id: usuario._id });
+    plan.progreso_diario[0].completado = true;
+    plan.progreso_diario[0].fecha_completado = fechaCompletado;
+    await plan.save();
+    return usuario;
+  }
+
+  test('quien completó ayer a las 22:00 de Paraguay (01:00 UTC de hoy) recibe el recordatorio', async () => {
+    const usuario = await crearPacienteConDia1CompletadoEn('anoche@test.com', new Date('2026-12-05T01:00:00.000Z'));
+    const res = await findUsuariosRezagados(13, 0, ahora);
+    expect(res.map(u => u.usuario_id.toString())).toContain(usuario._id.toString());
+  });
+
+  test('quien ya completó hoy (09:00 de Paraguay) no recibe el recordatorio', async () => {
+    const usuario = await crearPacienteConDia1CompletadoEn('hoy@test.com', new Date('2026-12-05T12:00:00.000Z'));
+    const res = await findUsuariosRezagados(13, 0, ahora);
+    expect(res.map(u => u.usuario_id.toString())).not.toContain(usuario._id.toString());
+  });
+});
+
 describe('send-reminders - deduplicación', () => {
   let data;
   let app;

@@ -1,7 +1,7 @@
 const { auditMutation, auditJob, progressFields } = require('../auditoria/auditoria');
 const PlanProgreso = require('../../models/PlanProgreso');
 const Usuario = require('../../models/Usuario');
-const { getInicioDeDiaDeAyer, getFechaHaceDias } = require('../../utils/fechas');
+const { getInicioDeDiaDeAyer, getInicioDeDiaDeHoy, getFechaHaceDias } = require('../../utils/fechas');
 const { filtroPlanSinCambios } = require('../plan/reinicios.service');
 
 const actividadValida = {
@@ -13,8 +13,12 @@ const actividadValida = {
   ]
 };
 
-async function findUsuariosRezagados(horaUtcActual, minutoUtcActual) {
-  const inicioHoy = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate()));
+async function findUsuariosRezagados(horaUtcActual, minutoUtcActual, ahora = new Date()) {
+  // "Hoy" en el calendario del programa (Paraguay), igual que complete-day y el
+  // demoledor de rachas. Con la medianoche UTC, quien completaba entre las 21:00
+  // y las 23:59 de Paraguay figuraba como "ya completó hoy" al día siguiente y
+  // no recibía el recordatorio.
+  const inicioHoy = getInicioDeDiaDeHoy(ahora);
   return PlanProgreso.aggregate([
     {
       $match: {
@@ -54,7 +58,7 @@ async function findUsuariosRezagados(horaUtcActual, minutoUtcActual) {
 
 /**
  * Resetea racha_dias a 0 para planes activos cuya ultima_fecha_actividad
- * sea anterior a ayer en calendario UTC.
+ * sea anterior a ayer en el calendario local del programa.
  *
  * LÓGICA DE DÍA CALENDARIO (alineada con complete-day):
  *   - ultima_fecha_actividad = HOY  → NO resetear (el usuario ya completó hoy).
@@ -62,10 +66,10 @@ async function findUsuariosRezagados(horaUtcActual, minutoUtcActual) {
  *     ventana de hoy para completar antes de que el cron vuelva a correr).
  *   - ultima_fecha_actividad < AYER → RESETEAR.
  *
- * Criterio de "ayer en UTC": calculamos el inicio del día UTC de ayer y
- * buscamos documentos cuya fecha sea estrictamente anterior a ese timestamp.
- * Esto reemplaza la vieja resta de 24*60*60*1000 que podía resetear usuarios
- * que completaron a las 23:59 UTC del día anterior dentro de la misma ventana.
+ * Criterio de "ayer": calculamos la medianoche local de ayer y buscamos
+ * documentos cuya fecha sea estrictamente anterior a ese timestamp.
+ * Así el corte coincide con el calendario del programa y deja la ventana de hoy
+ * completa para que la persona realice su actividad.
  */
 async function demoledorDeRachas() {
   const ahora = new Date();
@@ -98,7 +102,7 @@ async function demoledorDeRachas() {
         if (!resultado.modifiedCount) return null;
         return { ...plan, racha_dias: 0, __v: (plan.__v ?? 0) + 1 };
       }, {
-        motivo: 'dia_sin_completar', regla: 'calendario_utc_v1',
+        motivo: 'dia_sin_completar', regla: 'calendario_local_v1',
         evaluado_en: ahora, umbral_hasta: inicioDeDiaDeAyer
       });
       if (actualizado) usuarios_afectados.push({ usuario_id: plan.usuario_id, racha_rota: plan.racha_dias });
