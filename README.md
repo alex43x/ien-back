@@ -38,7 +38,12 @@ PORT=3000
 MONGO_URI=mongodb://localhost:27017/ien
 JWT_SECRET=tu_secreto_aqui
 CRON_API_KEY=tu_api_key_cron
+PROGRAM_TIME_ZONE=America/Asuncion
 ```
+
+## Calendario de rachas
+
+Las actividades, la prevención de duplicados del día y el corte por inactividad usan la zona `PROGRAM_TIME_ZONE` (por defecto `America/Asuncion`). Configurarla también en Northflank. Para que el job diario evalúe el corte justo al comenzar el día del programa en Paraguay, programarlo a las 03:00 UTC (`0 3 * * *`). Los registros anteriores conservan `calendario_utc_v1`; los nuevos usan `calendario_local_v1`. No requiere migrar fechas almacenadas.
 
 | Variable | Descripción |
 |----------|-------------|

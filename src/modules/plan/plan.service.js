@@ -10,7 +10,7 @@ const { hito } = require('../email/templates');
 const { archivarYReiniciar, filtroPlanSinCambios } = require('./reinicios.service');
 
 const AppError = require('../../utils/AppError');
-const { esMismoDiaCalendarioUTC } = require('../../utils/fechas');
+const { esMismoDiaCalendario, getInicioDeDiaDeAyer } = require('../../utils/fechas');
 const { mapearCamposRespuesta } = require('../../utils/camposRespuesta');const CONTENIDO_ESPECIAL_POR_DIA = {
   1: 'presentacion',
   15: 'reflexion_15_dias',
@@ -22,12 +22,12 @@ const DIAS_CIERRE_BLOQUE = [5, 10, 15, 20, 25, 30];
 
 function yaCompletoActividadHoy(plan, ahora) {
   if (!plan.ultima_fecha_actividad) return false;
-  if (!esMismoDiaCalendarioUTC(plan.ultima_fecha_actividad, ahora)) return false;
+  if (!esMismoDiaCalendario(plan.ultima_fecha_actividad, ahora)) return false;
 
   // Si la última actividad coincide hoy, verificamos si de verdad hay algún día completado hoy.
   // Evita bloquear al usuario el primer día de creación del plan (donde ultima_fecha_actividad se inicializa hoy).
   return plan.progreso_diario.some(dia =>
-    dia.completado && esMismoDiaCalendarioUTC(dia.fecha_completado, ahora)
+    dia.completado && esMismoDiaCalendario(dia.fecha_completado, ahora)
   );
 }
 
@@ -97,15 +97,14 @@ async function getCabeceraSiEsInicioDeBloque(diaNumero) {
 async function marcarDiaCompletado(plan, respuestaUsuario) {
   const ahora = new Date();
 
-  // LIMITACIÓN CONOCIDA: Comparación de día calendario en UTC.
   if (yaCompletoActividadHoy(plan, ahora)) {
     const scope = context.getStore();
     if (scope) scope.rechazoGuardado = 'completado_hoy';
     throw new AppError(409, 'Ya completaste la actividad de hoy');
   }
 
-  const ayer = new Date(Date.UTC(ahora.getUTCFullYear(), ahora.getUTCMonth(), ahora.getUTCDate() - 1));
-  const continuidad = plan.ultima_fecha_actividad && esMismoDiaCalendarioUTC(plan.ultima_fecha_actividad, ayer);
+  const ayer = getInicioDeDiaDeAyer(ahora);
+  const continuidad = plan.ultima_fecha_actividad && esMismoDiaCalendario(plan.ultima_fecha_actividad, ayer);
   const nuevaRacha = continuidad ? plan.racha_dias + 1 : 1;
   const hito_alcanzado = detectarHito(nuevaRacha, plan.hitos_alcanzados);
 
@@ -164,7 +163,7 @@ async function marcarDiaCompletado(plan, respuestaUsuario) {
   ), {
     dia_programa: plan.dia_actual,
     motivo: continuidad ? 'continuidad' : 'racha_nueva',
-    regla: 'calendario_utc_v1',
+    regla: 'calendario_local_v1',
     evaluado_en: ahora,
     umbral_desde: ayer
   });
