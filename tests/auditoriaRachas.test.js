@@ -71,30 +71,32 @@ test('RIESGO: respuesta de pantalla anterior al reinicio se acepta como día 1',
   expect(plan.historial_reinicios[0].dia_actual).toBe(7);
 });
 
-test('RIESGO: repetir el mismo envío al cruzar medianoche UTC completa otro día', async () => {
+test('un día local no termina al cruzar medianoche UTC (21:00 PY)', async () => {
   reloj('2026-11-13T23:59:59.900Z');
   const { uid, id } = await crear({ diasSinActividad: 1 });
   expect((await completeDay(uid, respuesta)).dia_completado).toBe(7);
   reloj('2026-11-14T00:00:00.100Z');
+  await expect(completeDay(uid, respuesta)).rejects.toMatchObject({ message: 'Ya completaste la actividad de hoy' });
+  reloj('2026-11-14T03:00:00.100Z');
   expect((await completeDay(uid, respuesta)).dia_completado).toBe(8);
   const plan = await leer(id);
   expect(plan.progreso_diario[6].respuesta_usuario).toEqual(plan.progreso_diario[7].respuesta_usuario);
 });
 
-test('RIESGO: días locales consecutivos pueden quedar bloqueados por compartir fecha UTC', async () => {
+test('días locales consecutivos se aceptan aunque compartan fecha UTC', async () => {
   reloj('2026-11-12T22:00:00-03:00');
   const { uid } = await crear({ diasSinActividad: 1 });
   await completeDay(uid, respuesta);
   reloj('2026-11-13T20:00:00-03:00');
-  await expect(completeDay(uid, respuesta)).rejects.toMatchObject({ message: 'Ya completaste la actividad de hoy' });
+  expect((await completeDay(uid, respuesta)).dia_completado).toBe(8);
 });
 
-test('RIESGO: dos actividades en un día local son aceptadas a ambos lados de las 21:00', async () => {
+test('dos actividades en el mismo día local se bloquean a ambos lados de las 21:00', async () => {
   reloj('2026-11-13T20:59:59-03:00');
   const { uid } = await crear({ diasSinActividad: 1 });
   expect((await completeDay(uid, respuesta)).dia_completado).toBe(7);
   reloj('2026-11-13T21:00:01-03:00');
-  expect((await completeDay(uid, respuesta)).dia_completado).toBe(8);
+  await expect(completeDay(uid, respuesta)).rejects.toMatchObject({ message: 'Ya completaste la actividad de hoy' });
 });
 
 test('fallo leyendo conclusión no guarda el día y permite reintentar', async () => {
@@ -148,13 +150,13 @@ test('un hueco de dos días no dispara un hito aunque la racha previa era seis',
 });
 
 test.each([
-  ['2026-01-01T00:00:00Z', '2025-12-30T23:59:59.999Z', true],
-  ['2026-01-01T00:00:00Z', '2025-12-31T00:00:00Z', false],
-  ['2028-03-01T00:00:00Z', '2028-02-28T23:59:59.999Z', true],
-  ['2028-03-01T00:00:00Z', '2028-02-29T00:00:00Z', false],
-  ['2026-11-14T03:00:00Z', '2026-11-13T00:00:00Z', false],
-  ['2026-11-14T03:00:00Z', '2026-11-12T23:59:59.999Z', true]
-])('límite UTC, año y bisiesto: ahora %s última %s corte %s', async (ahora, ultima, corta) => {
+  ['2026-01-01T00:00:00Z', '2025-12-30T02:59:59.999Z', true],
+  ['2026-01-01T00:00:00Z', '2025-12-30T03:00:00Z', false],
+  ['2028-03-01T15:00:00Z', '2028-02-29T02:59:59.999Z', true],
+  ['2028-03-01T15:00:00Z', '2028-02-29T03:00:00Z', false],
+  ['2026-11-14T03:00:00Z', '2026-11-13T02:59:59.999Z', true],
+  ['2026-11-14T03:00:00Z', '2026-11-13T03:00:00Z', false]
+])('límite local, año y bisiesto: ahora %s última %s corte %s', async (ahora, ultima, corta) => {
   reloj(ahora);
   const { id } = await crear({ ultima_fecha_actividad: new Date(ultima) });
   const antes = await leer(id);

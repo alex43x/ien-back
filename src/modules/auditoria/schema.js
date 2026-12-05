@@ -45,7 +45,7 @@ const validator = {
       usuario_id: objectId, actor_id: objectId, plan_id: objectId,
       referencia_historial: uuid, solicitud_id: uuid, job_id: uuid, job: { enum: jobs },
       version_backend: { bsonType: 'string', pattern: '^[a-zA-Z0-9._-]{1,64}$' },
-      regla: { enum: ['calendario_utc_v1', 'inactividad_21d_v1', 'abandono_30d_v1', 'reactivacion_v1'] },
+      regla: { enum: ['calendario_utc_v1', 'calendario_local_v1', 'inactividad_21d_v1', 'abandono_30d_v1', 'reactivacion_v1'] },
       evaluado_en: date, umbral_hasta: date, umbral_desde: date,
       perfil_consultado: state, completado_hoy: { bsonType: 'bool' }, anterior: state, posterior: state, dia_programa: day,
       dias: { bsonType: 'array', maxItems: 30, items: day },

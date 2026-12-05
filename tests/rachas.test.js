@@ -51,11 +51,11 @@ describe('yaCompletoActividadHoy', () => {
     expect(yaCompletoActividadHoy(plan, hoy)).toBe(false);
   });
 
-  test('actividad completada a las 00:00 de hoy da true', () => {
+  test('actividad a las 00:00 UTC del día local anterior no cuenta como hoy', () => {
     const plan = crearPlan(
       [crearDia(1, true, new Date('2025-06-15T00:00:00.000Z'))],
       new Date('2025-06-15T00:00:00.000Z')
     );
-    expect(yaCompletoActividadHoy(plan, hoy)).toBe(true);
+    expect(yaCompletoActividadHoy(plan, hoy)).toBe(false);
   });
 });
