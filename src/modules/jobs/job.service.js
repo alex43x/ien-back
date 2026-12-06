@@ -10,7 +10,7 @@ async function sendReminders() {
   const ahora = new Date();
   const horaUtcActual = ahora.getUTCHours();
   const minutoUtcActual = ahora.getUTCMinutes();
-  const usuarios = await findUsuariosRezagados(horaUtcActual, minutoUtcActual);
+  const usuarios = await findUsuariosRezagados(horaUtcActual, minutoUtcActual, ahora);
   if (usuarios.length === 0) {
     return { enviados: 0, fallidos: 0, saltados: 0, total: 0 };
   }

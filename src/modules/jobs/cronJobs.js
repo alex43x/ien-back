@@ -1,7 +1,7 @@
 const { auditMutation, auditJob, progressFields } = require('../auditoria/auditoria');
 const PlanProgreso = require('../../models/PlanProgreso');
 const Usuario = require('../../models/Usuario');
-const { getInicioDeDiaDeAyer, getFechaHaceDias } = require('../../utils/fechas');
+const { getInicioDeDiaDeAyer, getInicioDeDiaDeHoy, getFechaHaceDias } = require('../../utils/fechas');
 const { filtroPlanSinCambios } = require('../plan/reinicios.service');
 
 const actividadValida = {
@@ -13,8 +13,12 @@ const actividadValida = {
   ]
 };
 
-async function findUsuariosRezagados(horaUtcActual, minutoUtcActual) {
-  const inicioHoy = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate()));
+async function findUsuariosRezagados(horaUtcActual, minutoUtcActual, ahora = new Date()) {
+  // "Hoy" en el calendario del programa (Paraguay), igual que complete-day y el
+  // demoledor de rachas. Con la medianoche UTC, quien completaba entre las 21:00
+  // y las 23:59 de Paraguay figuraba como "ya completó hoy" al día siguiente y
+  // no recibía el recordatorio.
+  const inicioHoy = getInicioDeDiaDeHoy(ahora);
   return PlanProgreso.aggregate([
     {
       $match: {

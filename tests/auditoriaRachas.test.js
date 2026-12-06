@@ -132,12 +132,13 @@ test('un historial inválido no impide reiniciar otro plan del mismo lote', asyn
   expect((await leer(sano.id)).historial_reinicios).toHaveLength(1);
 });
 
-test('el recordatorio se habilita al día UTC siguiente, sin perder su deduplicación', async () => {
-  reloj('2026-11-13T23:59:59Z');
+test('el recordatorio se habilita a la medianoche de Paraguay, sin perder su deduplicación', async () => {
+  // 02:59:59 UTC = 23:59:59 del 13/11 en Paraguay; 03:00:01 UTC = 00:00:01 del 14/11.
+  reloj('2026-11-14T02:59:59Z');
   const { uid } = await crear({ diasSinActividad: 1 });
   await completeDay(uid, respuesta);
   expect((await findUsuariosRezagados(13, 0)).some(u => String(u.usuario_id) === String(uid))).toBe(false);
-  reloj('2026-11-14T00:00:01Z');
+  reloj('2026-11-14T03:00:01Z');
   expect((await findUsuariosRezagados(13, 0)).some(u => String(u.usuario_id) === String(uid))).toBe(true);
 });
 
